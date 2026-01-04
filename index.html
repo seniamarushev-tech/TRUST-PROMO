@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<title>TRUST CrEATER</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<style>
+body {
+  margin:0;
+  font-family: Arial, sans-serif;
+  background:#0b0f1a;
+  color:#fff;
+}
+button {
+  padding:14px;
+  margin:6px 0;
+  width:100%;
+  font-size:16px;
+}
+input, textarea {
+  width:100%;
+  padding:10px;
+  margin:6px 0;
+}
+.card {
+  background:#151a2e;
+  padding:14px;
+  margin:10px;
+  border-radius:10px;
+}
+.row {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.small {
+  font-size:12px;
+  opacity:.7;
+}
+.up { color:#5cff8a }
+.down { color:#ff5c5c }
+.flat { color:#aaa }
+.hidden { display:none }
+</style>
+</head>
+
+<body>
+
+<div id="app"></div>
+
+<script>
+// -------------------- STORAGE --------------------
+const store = {
+  load() {
+    return JSON.parse(localStorage.getItem("TRUST_APP")) || {
+      role:null,
+      stars:250,
+      artists:[],
+      lastVisit:Date.now()
+    }
+  },
+  save(data){
+    localStorage.setItem("TRUST_APP", JSON.stringify(data))
+  }
+}
+
+let state = store.load()
+
+// -------------------- HELPERS --------------------
+function trustCalc(artist){
+  let base = 10
+  let k = 5
+  let trust = base + k * Math.log(1 + artist.votes)
+  artist.trust = Math.round(trust)
+}
+
+function decay(){
+  let now = Date.now()
+  let days = (now - state.lastVisit) / 86400000
+  if(days > 0){
+    state.artists.forEach(a=>{
+      a.trust = Math.max(1, Math.floor(a.trust * (1 - 0.02 * days)))
+    })
+  }
+  state.lastVisit = now
+  store.save(state)
+}
+
+// -------------------- RENDER --------------------
+function render(){
+  decay()
+  const app = document.getElementById("app")
+  app.innerHTML = ""
+
+  if(!state.role){
+    app.innerHTML = `
+      <div class="card">
+        <h2>TRUST</h2>
+        <button onclick="setRole('fan')">Я фанат</button>
+        <button onclick="setRole('artist')">Я артист</button>
+      </div>`
+    return
+  }
+
+  if(state.role === "artist" && state.artists.length === 0){
+    app.appendChild(renderArtistForm())
+    return
+  }
+
+  app.appendChild(renderHome())
+}
+
+// -------------------- SCREENS --------------------
+function setRole(r){
+  state.role = r
+  store.save(state)
+  render()
+}
+
+function renderHome(){
+  const wrap = document.createElement("div")
+
+  wrap.innerHTML = `
+    <div class="card">
+      <div class="row">
+        <b>Stars: ${state.stars}</b>
+        <button onclick="resetApp()">↺</button>
+      </div>
+    </div>
+  `
+
+  state.artists
+    .sort((a,b)=>b.trust - a.trust)
+    .forEach(a=>{
+      const trend =
+        a.trust > a.lastTrust ? "up" :
+        a.trust < a.lastTrust ? "down" : "flat"
+
+      const card = document.createElement("div")
+      card.className = "card"
+      card.innerHTML = `
+        <div class="row">
+          <div>
+            <b>${a.name}</b> (${a.currency})
+            <div class="small">${a.comment}</div>
+          </div>
+          <div class="${trend}">
+            ★ ${a.trust}
+          </div>
+        </div>
+        <button onclick="openArtist('${a.id}')">Открыть</button>
+      `
+      wrap.appendChild(card)
+    })
+
+  if(state.role === "artist"){
+    const btn = document.createElement("button")
+    btn.innerText = "Редактировать профиль"
+    btn.onclick = ()=>wrap.appendChild(renderArtistForm(true))
+    wrap.appendChild(btn)
+  }
+
+  return wrap
+}
+
+function renderArtistForm(edit=false){
+  const a = edit ? state.artists[0] : null
+  const div = document.createElement("div")
+  div.className = "card"
+  div.innerHTML = `
+    <h3>${edit?"Редактировать":"Создать"} артиста</h3>
+    <input id="name" placeholder="Проект (≤10)" maxlength="10" value="${a?.name||""}">
+    <input id="currency" placeholder="Валюта (≤10)" maxlength="10" value="${a?.currency||""}">
+    <textarea id="comment" placeholder="Коротко">${a?.comment||""}</textarea>
+    <input id="link" placeholder="Ссылка на закрытый канал" value="${a?.link||""}">
+    <input id="track" placeholder="URL трека (mp3)">
+    <button onclick="saveArtist(${edit})">Сохранить</button>
+  `
+  return div
+}
+
+function saveArtist(edit){
+  const artist = {
+    id: edit ? state.artists[0].id : Date.now().toString(),
+    name: name.value,
+    currency: currency.value,
+    comment: comment.value,
+    link: link.value,
+    tracks: track.value ? [track.value] : [],
+    votes: edit ? state.artists[0].votes : 0,
+    trust: edit ? state.artists[0].trust : 10,
+    lastTrust: edit ? state.artists[0].trust : 10
+  }
+  trustCalc(artist)
+  state.artists = [artist]
+  store.save(state)
+  render()
+}
+
+function openArtist(id){
+  const a = state.artists.find(x=>x.id===id)
+  const app = document.getElementById("app")
+  app.innerHTML = `
+    <div class="card">
+      <h2>${a.name}</h2>
+      <div>${a.comment}</div>
+      <div>TRUST ★ ${a.trust}</div>
+      ${a.tracks.map(t=>`
+        <audio src="${t}" controls></audio>
+      `).join("")}
+      <button onclick="vote('${a.id}')">Поддержать</button>
+      ${state.role==="fan" && a.votes>=10 ? `<a href="${a.link}" target="_blank"><button>В сообщество</button></a>`:""}
+      <button onclick="render()">← Назад</button>
+    </div>
+  `
+}
+
+function vote(id){
+  const a = state.artists.find(x=>x.id===id)
+  if(state.stars <= 0) return alert("Нет Stars")
+  a.lastTrust = a.trust
+  a.votes += 1
+  state.stars -= 1
+  trustCalc(a)
+  store.save(state)
+  openArtist(id)
+}
+
+function resetApp(){
+  localStorage.clear()
+  location.reload()
+}
+
+render()
+</script>
+
+</body>
+</html>
